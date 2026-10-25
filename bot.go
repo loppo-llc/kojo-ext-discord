@@ -34,6 +34,7 @@ type Bot struct {
 	dg      *discordgo.Session
 	log     *slog.Logger
 	threads *threadStore
+	convos  *channelConvos
 	http    *http.Client
 
 	selfID string
@@ -49,7 +50,16 @@ type incoming struct {
 	channel   *discordgo.Channel // nil for a DM
 	replyTo   string             // channel the answer goes to
 	reference bool               // answer as a Discord reply to msg
+	key       string             // session key; "" means sessionKey(replyTo)
+	thread    *threadAnchor      // answer in this thread, started on first post
 	ctx       promptContext
+}
+
+func (in *incoming) sessionKey() string {
+	if in.key != "" {
+		return in.key
+	}
+	return sessionKey(in.replyTo)
 }
 
 func newBot(env Env, dg *discordgo.Session, log *slog.Logger) *Bot {
@@ -60,6 +70,7 @@ func newBot(env Env, dg *discordgo.Session, log *slog.Logger) *Bot {
 		dg:      dg,
 		log:     log,
 		threads: newThreadStore(env.DataDir),
+		convos:  newChannelConvos(),
 		http:    &http.Client{Timeout: 2 * time.Minute},
 		sess:    newSessions(env.Config.BatchWindow, maxHeldPerChat),
 	}
@@ -167,6 +178,10 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 	}
 	mentioned := mentionsUser(m, b.selfID) ||
 		(m.ReferencedMessage != nil && m.ReferencedMessage.Author != nil && m.ReferencedMessage.Author.ID == b.selfID)
+	var (
+		convo                 channelConvo
+		convoKnown, convoOpen bool
+	)
 
 	if m.GuildID == "" {
 		if !b.cfg.RespondToDMs {
@@ -191,8 +206,16 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 			return nil
 		}
 		inTrackedThread := ch.IsThread() && b.cfg.RespondInThreads && b.threads.has(ch.ID)
+		if !ch.IsThread() {
+			convo, convoKnown, convoOpen = b.convos.latest(ch.ID, b.cfg.FollowUpWindow)
+		}
 		if !(mentioned && b.cfg.RespondToMentions) && !inTrackedThread {
-			return nil
+			// Shortly after the bot took part in a channel's conversation,
+			// what is said there may be its continuation.
+			if !convoOpen || !b.followUpOn() {
+				return nil
+			}
+			in.ctx.FollowUp = true
 		}
 		in.channel = ch
 		in.ctx.GuildID = m.GuildID
@@ -206,6 +229,10 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 
 	in.text = cleanContent(m, b.selfID)
 	if in.text == "" && len(m.Attachments) == 0 {
+		if in.ctx.FollowUp {
+			// A sticker or an embed alone; nothing to continue with.
+			return nil
+		}
 		if !mentionsUser(m, b.selfID) && !in.ctx.IsDM {
 			// Without the Message Content intent Discord blanks the
 			// text of anything that does not mention the bot.
@@ -219,6 +246,9 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 		// kojo requires a message; the files alone are the message.
 		in.text = "(The user sent the attached file(s) without writing anything.)"
 	}
+	if in.channel != nil && !in.channel.IsThread() {
+		b.routeChannel(in, convo, convoKnown)
+	}
 	return in
 }
 
@@ -226,17 +256,16 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 // conversation.
 func (b *Bot) dispatch(in *incoming) {
 	if strings.EqualFold(in.text, stopCommand) {
-		if b.sess.stop(sessionKey(in.replyTo)) {
+		if b.sess.stop(in.sessionKey()) {
 			b.react(in.msg, "🛑")
 		}
 		return
 	}
-	b.maybeStartThread(in)
 	b.submit(in)
 }
 
 func (b *Bot) submit(in *incoming) {
-	if !b.sess.add(sessionKey(in.replyTo), in) && in.msg != nil {
+	if !b.sess.add(in.sessionKey(), in) && in.msg != nil {
 		b.react(in.msg, "⏳")
 	}
 }
@@ -267,39 +296,6 @@ func (b *Bot) steerBatch(key string, batch []*incoming) error {
 	return nil
 }
 
-// maybeStartThread moves the conversation into a new thread on the
-// triggering message when the operator asked for that.
-func (b *Bot) maybeStartThread(in *incoming) {
-	if !b.cfg.ReplyInThread || in.channel == nil || in.channel.IsThread() {
-		return
-	}
-	if in.channel.Type != discordgo.ChannelTypeGuildText && in.channel.Type != discordgo.ChannelTypeGuildNews {
-		return
-	}
-	name := strings.Join(strings.Fields(in.text), " ")
-	if cut := cutAt(name, 80); cut < len(name) {
-		name = name[:cut] + "…"
-	}
-	if name == "" {
-		name = "chat"
-	}
-	th, err := b.dg.MessageThreadStartComplex(in.msg.ChannelID, in.msg.ID, &discordgo.ThreadStart{
-		Name:                name,
-		AutoArchiveDuration: 1440,
-	})
-	if err != nil {
-		b.log.Warn("could not start a thread; replying in the channel", "channel", in.msg.ChannelID, "err", err)
-		return
-	}
-	b.threads.add(th.ID)
-	in.replyTo = th.ID
-	in.reference = false
-	in.ctx.IsThread = true
-	in.ctx.ParentID = in.msg.ChannelID
-	in.ctx.ChannelID = th.ID
-	in.ctx.ChannelName = th.Name
-}
-
 // runTurn runs one agent turn for everything in batch and posts the
 // answer. A batch shares a session key, so it shares a channel too.
 func (b *Bot) runTurn(ctx context.Context, key string, batch []*incoming) {
@@ -322,6 +318,12 @@ func (b *Bot) runTurn(ctx context.Context, key string, batch []*incoming) {
 	}
 	pc := in.ctx
 	pc.Batched = len(batch) > 1
+	for _, item := range batch {
+		pc.FollowUp = pc.FollowUp || item.ctx.FollowUp
+	}
+	if in.thread != nil {
+		pc.ReplyThreadID = in.thread.msg.ID
+	}
 	req := ChatRequest{
 		SessionKey:        key,
 		Message:           message,
@@ -455,6 +457,7 @@ func (b *Bot) startTyping(ctx context.Context, channelID string) func() {
 // post sends text to the conversation, split to Discord's limit. Only
 // user mentions ping: an agent must not be able to @everyone.
 func (b *Bot) post(in *incoming, text string) {
+	b.enterThread(in)
 	for i, chunk := range splitMessage(text, discordMessageLimit) {
 		send := &discordgo.MessageSend{
 			Content:         chunk,
@@ -474,8 +477,12 @@ func (b *Bot) post(in *incoming, text string) {
 			return
 		}
 	}
-	if in.ctx.IsThread {
+	switch {
+	case in.ctx.IsThread:
 		b.threads.add(in.replyTo)
+	case in.channel != nil && !in.ctx.IsDM:
+		// Speaking in a channel keeps its follow-up window open.
+		b.convos.touch(in.replyTo, in.sessionKey(), nil)
 	}
 }
 

@@ -20,6 +20,7 @@ type Config struct {
 	RespondToReactions   bool
 	HistoryLimit         int
 	BatchWindow          time.Duration
+	FollowUpWindow       time.Duration
 	AllowedGuilds        idSet
 	AllowedChannels      idSet
 	AllowedUsers         idSet
@@ -93,6 +94,8 @@ const (
 	maxHistoryLimit     = 100
 	defaultBatchSeconds = 2
 	maxBatchSeconds     = 30
+	defaultFollowUpSecs = 180
+	maxFollowUpSecs     = 600
 )
 
 func parseConfig(raw string) Config {
@@ -137,6 +140,12 @@ func parseConfig(raw string) Config {
 	}
 	batch = math.Max(0, math.Min(batch, maxBatchSeconds))
 	cfg.BatchWindow = time.Duration(batch * float64(time.Second))
+	followUp := float64(defaultFollowUpSecs)
+	if v, ok := m["followUpWindowSeconds"].(float64); ok {
+		followUp = v
+	}
+	followUp = math.Max(0, math.Min(followUp, maxFollowUpSecs))
+	cfg.FollowUpWindow = time.Duration(followUp * float64(time.Second))
 	if unreadable {
 		// Settings that cannot be read may have held allowlists. Answer
 		// nobody rather than everybody.

@@ -57,6 +57,12 @@
       "description": "Messages and reactions that arrive in the same conversation within this many seconds of the first one are delivered to the agent together (0-30). 0 delivers each as soon as it arrives.",
       "default": 2
     },
+    "followUpWindowSeconds": {
+      "type": "integer",
+      "title": "Follow-up window (seconds)",
+      "description": "After the bot is addressed in a channel or speaks there, messages in that channel are passed to the agent for this many seconds even without a mention, as the continuation of the conversation; the agent stays silent when they are not meant for it (0-600). Requires the Message Content intent. 0 turns it off.",
+      "default": 180
+    },
     "allowedUserIds": {
       "type": "string",
       "title": "Allowed users",

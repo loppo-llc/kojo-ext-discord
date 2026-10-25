@@ -63,6 +63,7 @@ So if all you want is "answer when mentioned", you do not need this intent. You 
 | --- | --- |
 | Answering mentions, answering DMs | not needed |
 | Answering follow-ups in a thread without a mention | **needed** |
+| Answering channel follow-ups within the follow-up window without a mention | **needed** |
 | Answering replies sent with the @ ping turned off | **needed** |
 | Passing earlier channel messages as context when a conversation starts | **needed** (without it, other people's messages arrive empty) |
 
@@ -136,6 +137,7 @@ The token is stored encrypted in kojo's credential store and never appears again
 | Use the Message Content intent | off | Use the Message Content Intent. Enable it in the Developer Portal too (1-4) |
 | Channel history as context | 20 | How many earlier channel messages to give the agent when a conversation starts (0–100, 0 disables) |
 | Batch window (seconds) | 2 | Messages / reactions that arrive in the same conversation within this many seconds of the first one are handed to the agent together (0–30). 0 hands each over as soon as it arrives |
+| Follow-up window (seconds) | 180 | After the bot is addressed in a channel or speaks there, messages in that channel are passed to the agent for this many seconds even without a mention, as the continuation of the conversation; the agent stays silent when they are not meant for it (0–600). Needs the Message Content Intent. 0 disables |
 | Allowed users | empty | User IDs to answer (comma-separated). Empty means everyone. A list holding nothing that reads as an ID answers nobody (the same goes for the other allowlists) |
 | Allowed servers | empty | Server IDs to answer in (comma-separated). Empty means every server the bot is in |
 | Allowed channels | empty | Channel IDs to answer in (comma-separated). Threads follow their parent channel. Empty means every channel the bot can see |
