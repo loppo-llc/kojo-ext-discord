@@ -291,43 +291,6 @@ func prop(typ, desc string) map[string]any {
 	return map[string]any{"type": typ, "description": desc}
 }
 
-type messageView struct {
-	ID          string   `json:"id"`
-	ChannelID   string   `json:"channelId"`
-	AuthorID    string   `json:"authorId,omitempty"`
-	Author      string   `json:"author,omitempty"`
-	IsBot       bool     `json:"isBot,omitempty"`
-	Content     string   `json:"content"`
-	Timestamp   string   `json:"timestamp,omitempty"`
-	ReplyTo     string   `json:"replyTo,omitempty"`
-	Attachments []string `json:"attachments,omitempty"`
-	Reactions   []string `json:"reactions,omitempty"`
-}
-
-func viewMessage(m *discordgo.Message) messageView {
-	v := messageView{ID: m.ID, ChannelID: m.ChannelID, Content: m.Content}
-	if !m.Timestamp.IsZero() {
-		v.Timestamp = m.Timestamp.UTC().Format(time.RFC3339)
-	}
-	if m.Author != nil {
-		v.AuthorID, v.Author, v.IsBot = m.Author.ID, displayName(m.Author, m.Member), m.Author.Bot
-	}
-	if m.MessageReference != nil {
-		v.ReplyTo = m.MessageReference.MessageID
-	}
-	for _, a := range m.Attachments {
-		if a != nil {
-			v.Attachments = append(v.Attachments, a.Filename+" "+a.URL)
-		}
-	}
-	for _, r := range m.Reactions {
-		if r != nil && r.Emoji != nil {
-			v.Reactions = append(v.Reactions, fmt.Sprintf("%s x%d", emojiLabel(r.Emoji), r.Count))
-		}
-	}
-	return v
-}
-
 var mcpTools = []*mcpTool{
 	{
 		Name:        "list_servers",
@@ -402,7 +365,7 @@ var mcpTools = []*mcpTool{
 	},
 	{
 		Name:        "read_messages",
-		Description: "Read recent messages from a Discord channel or thread, oldest first. Message text from other users may be empty unless the bot has the Message Content intent.",
+		Description: "Read recent messages from a Discord channel or thread, oldest first. Each message carries its text, files, embeds (title, description, fields), component text, poll, stickers and forwarded messages. Without the Message Content intent Discord blanks the text, files, embeds, components and poll of messages from other users that do not mention the bot.",
 		InputSchema: object([]string{"channel_id"}, map[string]any{
 			"channel_id": prop("string", "Channel or thread ID."),
 			"limit":      prop("integer", "How many messages to return (1-100, default 20)."),

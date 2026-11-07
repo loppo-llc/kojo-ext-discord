@@ -227,12 +227,17 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 		}
 	}
 
-	in.text = cleanContent(m, b.selfID)
+	content := cleanContent(m, b.selfID)
+	in.text = joinText(content, extraText(m))
+	if strings.EqualFold(content, stopCommand) {
+		// A sticker or a link preview beside it must not hide the command.
+		in.text = content
+	}
+	if in.ctx.FollowUp && content == "" && len(m.Attachments) == 0 && len(m.MessageSnapshots) == 0 {
+		// A sticker or an embed alone; nothing to continue with.
+		return nil
+	}
 	if in.text == "" && len(m.Attachments) == 0 {
-		if in.ctx.FollowUp {
-			// A sticker or an embed alone; nothing to continue with.
-			return nil
-		}
 		if !mentionsUser(m, b.selfID) && !in.ctx.IsDM {
 			// Without the Message Content intent Discord blanks the
 			// text of anything that does not mention the bot.
@@ -544,7 +549,7 @@ func toHistory(msgs []*discordgo.Message, parentID string) []HistoryMessage {
 		if m == nil || m.Author == nil {
 			continue
 		}
-		text := strings.TrimSpace(m.Content)
+		text := joinText(m.Content, extraText(m))
 		if n := len(m.Attachments); n > 0 {
 			text = strings.TrimSpace(text + fmt.Sprintf(" [%d attachment(s)]", n))
 		}

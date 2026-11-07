@@ -168,7 +168,7 @@ An agent with this extension enabled gains these tools from the MCP server `disc
 | --- | --- |
 | `list_servers` | List the servers the bot is in |
 | `list_channels` | List a server's text channels and active threads |
-| `read_messages` | Read recent messages in a channel / thread (with the reactions on them and their counts) |
+| `read_messages` | Read recent messages in a channel / thread (with embeds — title, description, fields —, Components V2 text, polls, stickers, forwarded messages, and the reactions on them and their counts) |
 | `send_message` | Post a message. Can reply to a message and attach files (up to 10, 25 MB each) |
 | `add_reaction` | React to a message |
 | `create_thread` | Create a thread |

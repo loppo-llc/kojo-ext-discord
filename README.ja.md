@@ -168,7 +168,7 @@ Discord 上で bot に話しかけた人は、**そのエージェントに指�
 | --- | --- |
 | `list_servers` | bot が参加しているサーバーの一覧 |
 | `list_channels` | サーバーのテキストチャンネルとアクティブなスレッドの一覧 |
-| `read_messages` | チャンネル / スレッドの最近のメッセージを読む (付いているリアクションと数も含む) |
+| `read_messages` | チャンネル / スレッドの最近のメッセージを読む (embed の title・description・fields、Components V2 のテキスト、投票、スタンプ、転送されたメッセージ、付いているリアクションと数も含む) |
 | `send_message` | メッセージを投稿する。リプライ指定、ファイル添付 (10 個、各 25 MB まで) ができる |
 | `add_reaction` | メッセージにリアクションを付ける |
 | `create_thread` | スレッドを作る |
