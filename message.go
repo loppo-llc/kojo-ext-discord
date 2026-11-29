@@ -70,7 +70,24 @@ type pollView struct {
 	Finalized   bool     `json:"finalized,omitempty"`
 }
 
+// threadStarter resolves the system message that opens a thread started
+// from a channel message. It is blank itself; the channel message it
+// stands for comes as its referenced message. Any other message, or one
+// whose original is gone, is returned as is.
+func threadStarter(m *discordgo.Message) *discordgo.Message {
+	if m != nil && m.Type == discordgo.MessageTypeThreadStarterMessage && m.ReferencedMessage != nil {
+		return m.ReferencedMessage
+	}
+	return m
+}
+
 func viewMessage(m *discordgo.Message) messageView {
+	if src := threadStarter(m); src != m {
+		// Under its own IDs, which is where it can be reacted to.
+		v := viewMessage(src)
+		v.Type = messageTypeName(m.Type)
+		return v
+	}
 	v := messageView{ID: m.ID, ChannelID: m.ChannelID, messageBody: viewBody(m)}
 	if !m.Timestamp.IsZero() {
 		v.Timestamp = m.Timestamp.UTC().Format(time.RFC3339)

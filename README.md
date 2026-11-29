@@ -168,7 +168,7 @@ An agent with this extension enabled gains these tools from the MCP server `disc
 | --- | --- |
 | `list_servers` | List the servers the bot is in |
 | `list_channels` | List a server's text channels and active threads |
-| `read_messages` | Read recent messages in a channel / thread (with embeds — title, description, fields —, Components V2 text, polls, stickers, forwarded messages, and the reactions on them and their counts) |
+| `read_messages` | Read recent messages in a channel / thread (with embeds — title, description, fields —, Components V2 text, polls, stickers, forwarded messages, the channel message a thread was started from, and the reactions on them and their counts) |
 | `send_message` | Post a message. Can reply to a message and attach files (up to 10, 25 MB each) |
 | `add_reaction` | React to a message |
 | `create_thread` | Create a thread |
@@ -180,7 +180,7 @@ The tools obey **Allowed servers / Allowed channels** too. When **Allowed users*
 | Symptom | Check |
 | --- | --- |
 | The bot stays offline | Was the Bot token saved? Are both the extension and the agent enabled? `Discord rejected the bot token` in the kojo log means the token is wrong — Reset Token and try again |
-| No reaction to a mention | Can the bot see that channel (add it to private channels)? Is it blocked by Allowed users / servers / channels? Is `@botname` a mention of a role with the same name rather than the bot? |
+| No reaction to a mention | Can the bot see that channel (add it to private channels)? Is it blocked by Allowed users / servers / channels? If you mention the role with the same name that Discord gives the bot, is the Message Content Intent on in both the Developer Portal and kojo? A hand-made role with the same name does not call the bot |
 | No reaction to follow-ups in a thread | Is the Message Content Intent on in both the Developer Portal and kojo? Has the bot spoken in that thread at least once? |
 | It answers but ignores earlier messages | With the Message Content Intent off, it cannot read other people's messages |
 | `Missing Permissions` / `Missing Access` in the log | The invite permissions, or a per-channel permission override, deny the bot |

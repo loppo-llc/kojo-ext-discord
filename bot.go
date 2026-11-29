@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,11 +105,54 @@ func mentionsUser(m *discordgo.Message, userID string) bool {
 	return false
 }
 
-// cleanContent drops the bot's own mention and turns the others into
-// readable @names, so the agent does not see raw <@123> tokens.
-func cleanContent(m *discordgo.Message, selfID string) string {
+// mentionedSelfRole returns the bot's own role if m mentions it, or "".
+// Discord gives every bot with permissions a role of the same name, and
+// the @ picker offers both, so people pick either to call the bot.
+func (b *Bot) mentionedSelfRole(m *discordgo.Message) string {
+	if len(m.MentionRoles) == 0 || m.GuildID == "" {
+		return ""
+	}
+	// State hands out shared pointers that later updates write through, so
+	// the role list is copied under its lock, or before it is shared.
+	var mine []string
+	if me, err := b.dg.State.Member(m.GuildID, b.selfID); err == nil {
+		b.dg.State.RLock()
+		mine = slices.Clone(me.Roles)
+		b.dg.State.RUnlock()
+	} else {
+		me, err := b.dg.GuildMember(m.GuildID, b.selfID)
+		if err != nil {
+			b.log.Warn("own member lookup failed", "guild", m.GuildID, "err", err)
+			return ""
+		}
+		mine = slices.Clone(me.Roles)
+		me.GuildID = m.GuildID
+		_ = b.dg.State.MemberAdd(me)
+	}
+	for _, id := range m.MentionRoles {
+		if !slices.Contains(mine, id) {
+			continue
+		}
+		// Other roles the bot was given address a group, not the bot. A
+		// managed role cannot be assigned by hand, so one the bot holds
+		// is its own.
+		if r, err := b.dg.State.Role(m.GuildID, id); err == nil && r.Managed {
+			return id
+		}
+	}
+	return ""
+}
+
+// cleanContent drops the bot's own mention (of the user, or of its role
+// selfRole) and turns the others into readable @names, so the agent does
+// not see raw <@123> tokens.
+func cleanContent(m *discordgo.Message, selfID, selfRole string) string {
 	text := m.Content
-	for _, form := range []string{"<@" + selfID + ">", "<@!" + selfID + ">"} {
+	own := []string{"<@" + selfID + ">", "<@!" + selfID + ">"}
+	if selfRole != "" {
+		own = append(own, "<@&"+selfRole+">")
+	}
+	for _, form := range own {
 		text = strings.ReplaceAll(text, form, "")
 	}
 	for _, u := range m.Mentions {
@@ -176,7 +220,8 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 		UserID:    m.Author.ID,
 		UserName:  displayName(m.Author, m.Member),
 	}
-	mentioned := mentionsUser(m, b.selfID) ||
+	selfRole := b.mentionedSelfRole(m)
+	mentioned := mentionsUser(m, b.selfID) || selfRole != "" ||
 		(m.ReferencedMessage != nil && m.ReferencedMessage.Author != nil && m.ReferencedMessage.Author.ID == b.selfID)
 	var (
 		convo                 channelConvo
@@ -227,7 +272,7 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 		}
 	}
 
-	content := cleanContent(m, b.selfID)
+	content := cleanContent(m, b.selfID, selfRole)
 	in.text = joinText(content, extraText(m))
 	if strings.EqualFold(content, stopCommand) {
 		// A sticker or a link preview beside it must not hide the command.
@@ -238,9 +283,11 @@ func (b *Bot) accept(m *discordgo.Message) *incoming {
 		return nil
 	}
 	if in.text == "" && len(m.Attachments) == 0 {
-		if !mentionsUser(m, b.selfID) && !in.ctx.IsDM {
+		// Content that held nothing but the role mention was readable.
+		pinged := mentionsUser(m, b.selfID) || (selfRole != "" && m.Content != "")
+		if !pinged && !in.ctx.IsDM {
 			// Without the Message Content intent Discord blanks the
-			// text of anything that does not mention the bot.
+			// text of anything that does not mention the bot user.
 			b.log.Warn("message has no readable content; enable the Message Content intent to follow threads and un-pinged replies",
 				"channel", m.ChannelID)
 			return nil
@@ -530,10 +577,11 @@ func (b *Bot) trusted(msgs []*discordgo.Message) []*discordgo.Message {
 	}
 	out := make([]*discordgo.Message, 0, len(msgs))
 	for _, m := range msgs {
-		if m == nil || m.Author == nil {
+		src := threadStarter(m)
+		if src == nil || src.Author == nil {
 			continue
 		}
-		if m.Author.ID == b.selfID || b.cfg.AllowedUsers.allows(m.Author.ID) {
+		if src.Author.ID == b.selfID || b.cfg.AllowedUsers.allows(src.Author.ID) {
 			out = append(out, m)
 		}
 	}
@@ -545,7 +593,7 @@ func (b *Bot) trusted(msgs []*discordgo.Message) []*discordgo.Message {
 func toHistory(msgs []*discordgo.Message, parentID string) []HistoryMessage {
 	out := make([]HistoryMessage, 0, len(msgs))
 	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
+		m := threadStarter(msgs[i])
 		if m == nil || m.Author == nil {
 			continue
 		}
@@ -567,7 +615,8 @@ func toHistory(msgs []*discordgo.Message, parentID string) []HistoryMessage {
 			IsBot:     m.Author.Bot,
 		}
 		if parentID != "" {
-			h.ThreadID = m.ChannelID
+			// Not the channel of m: a thread's starter lives in the parent.
+			h.ThreadID = msgs[i].ChannelID
 			h.ChannelID = parentID
 		}
 		out = append(out, h)

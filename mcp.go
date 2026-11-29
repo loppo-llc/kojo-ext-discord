@@ -409,10 +409,11 @@ var mcpTools = []*mcpTool{
 			out := make([]messageView, 0, len(msgs))
 			for i := len(msgs) - 1; i >= 0; i-- {
 				m := msgs[i]
-				if m == nil || m.Author == nil {
+				src := threadStarter(m)
+				if src == nil || src.Author == nil {
 					continue
 				}
-				if m.Author.ID != selfID && !s.cfg.AllowedUsers.allows(m.Author.ID) {
+				if src.Author.ID != selfID && !s.cfg.AllowedUsers.allows(src.Author.ID) {
 					continue
 				}
 				out = append(out, viewMessage(m))

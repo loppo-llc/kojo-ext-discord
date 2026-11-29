@@ -168,7 +168,7 @@ Discord 上で bot に話しかけた人は、**そのエージェントに指�
 | --- | --- |
 | `list_servers` | bot が参加しているサーバーの一覧 |
 | `list_channels` | サーバーのテキストチャンネルとアクティブなスレッドの一覧 |
-| `read_messages` | チャンネル / スレッドの最近のメッセージを読む (embed の title・description・fields、Components V2 のテキスト、投票、スタンプ、転送されたメッセージ、付いているリアクションと数も含む) |
+| `read_messages` | チャンネル / スレッドの最近のメッセージを読む (embed の title・description・fields、Components V2 のテキスト、投票、スタンプ、転送されたメッセージ、スレッドの元になったチャンネルのメッセージ、付いているリアクションと数も含む) |
 | `send_message` | メッセージを投稿する。リプライ指定、ファイル添付 (10 個、各 25 MB まで) ができる |
 | `add_reaction` | メッセージにリアクションを付ける |
 | `create_thread` | スレッドを作る |
@@ -180,7 +180,7 @@ Discord 上で bot に話しかけた人は、**そのエージェントに指�
 | 症状 | 確認すること |
 | --- | --- |
 | bot がオフラインのまま | Bot token を保存したか。拡張機能とエージェントの両方が有効か。kojo のログに `Discord rejected the bot token` と出ていればトークンが違う — Reset Token してやり直す |
-| メンションしても無反応 | bot がそのチャンネルを見られるか (プライベートチャンネルは bot を追加する)。Allowed users / servers / channels に引っかかっていないか。`@bot名` が bot ではなく同名のロールへのメンションになっていないか |
+| メンションしても無反応 | bot がそのチャンネルを見られるか (プライベートチャンネルは bot を追加する)。Allowed users / servers / channels に引っかかっていないか。Discord が bot に自動で付ける同名のロールへのメンションなら、Message Content Intent が Developer Portal と kojo の両方で有効か。手動で作った同名のロールへのメンションには反応しない |
 | スレッドで続きを書いても無反応 | Message Content Intent を Developer Portal と kojo の両方でオンにしたか。その bot が一度でも発言したスレッドか |
 | 返信は来るが過去ログを踏まえていない | Message Content Intent がオフだと、他人の発言の本文が読めない |
 | `Missing Permissions` / `Missing Access` がログに出る | 招待時の権限か、チャンネルごとの権限上書きで bot が拒否されている |

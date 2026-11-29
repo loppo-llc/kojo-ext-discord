@@ -288,6 +288,95 @@ func TestAcceptAllowlists(t *testing.T) {
 	}
 }
 
+func TestAcceptOwnRoleMention(t *testing.T) {
+	const ownRole, givenRole, otherBotRole = "810000000000000001", "810000000000000002", "810000000000000003"
+	setup := func(raw string) *Bot {
+		b := testBot(t, parseConfig(raw))
+		g, err := b.dg.State.Guild(testGuild)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Roles = []*discordgo.Role{
+			{ID: ownRole, Name: "bot", Managed: true},
+			{ID: givenRole, Name: "helpers"},
+			{ID: otherBotRole, Name: "other", Managed: true},
+		}
+		if err := b.dg.State.MemberAdd(&discordgo.Member{
+			GuildID: testGuild, User: &discordgo.User{ID: testSelf}, Roles: []string{givenRole, ownRole},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	msg := func(content string, roles ...string) *discordgo.Message {
+		m := guildMsg(testChan, content, false)
+		m.MentionRoles = roles
+		return m
+	}
+
+	b := setup("{}")
+	if in := b.accept(msg("<@&"+ownRole+"> \nsend the zip", ownRole)); in == nil || in.text != "send the zip" {
+		t.Fatalf("own role = %+v", in)
+	}
+	if in := b.accept(msg("<@&"+ownRole+">", ownRole)); in == nil || !strings.Contains(in.text, "without writing anything") {
+		t.Fatalf("bare own role = %+v", in)
+	}
+	b.convos = newChannelConvos()
+	for _, role := range []string{givenRole, otherBotRole} {
+		if b.accept(msg("<@&"+role+"> hi", role)) != nil {
+			t.Fatalf("answered a mention of role %s", role)
+		}
+	}
+	// Blanked by Discord for lack of the Message Content intent.
+	if b.accept(msg("", ownRole)) != nil {
+		t.Fatal("answered a message it could not read")
+	}
+	if setup(`{"respondToMentions":false}`).accept(msg("<@&"+ownRole+"> hi", ownRole)) != nil {
+		t.Fatal("answered a role mention with mentions off")
+	}
+}
+
+// A thread started from a channel message, as the REST API returns its
+// first message.
+const threadStarterJSON = `{
+  "id": "800000000000000002", "channel_id": "` + testThread + `", "type": 21, "content": "",
+  "author": {"id": "900000000000000001", "username": "opener"},
+  "message_reference": {"type": 0, "channel_id": "` + testChan + `", "message_id": "` + testThread + `"},
+  "referenced_message": {
+    "id": "` + testThread + `", "channel_id": "` + testChan + `", "type": 0, "content": "the request",
+    "author": {"id": "` + testUser + `", "username": "alice"},
+    "attachments": [{"id": "1", "filename": "spec.pdf", "url": "https://cdn/spec.pdf"}]
+  }
+}`
+
+func TestThreadStarterReadsOriginal(t *testing.T) {
+	var m discordgo.Message
+	if err := json.Unmarshal([]byte(threadStarterJSON), &m); err != nil {
+		t.Fatal(err)
+	}
+	b := testBot(t, parseConfig(`{"allowedUserIds":"`+testUser+`"}`))
+	h := toHistory(b.trusted([]*discordgo.Message{&m}), testChan)
+	if len(h) != 1 || h[0].Text != "the request [1 attachment(s)]" || h[0].UserID != testUser ||
+		h[0].MessageID != testThread || h[0].ChannelID != testChan || h[0].ThreadID != testThread {
+		t.Fatalf("history = %+v", h)
+	}
+	v := viewMessage(&m)
+	if v.Content != "the request" || v.Type != "thread_starter" || v.ID != testThread || v.ChannelID != testChan ||
+		len(v.Attachments) != 1 || v.AuthorID != testUser {
+		t.Fatalf("view = %+v", v)
+	}
+
+	// The original's author decides, not whoever opened the thread.
+	other := testBot(t, parseConfig(`{"allowedUserIds":"900000000000000001"}`))
+	if got := other.trusted([]*discordgo.Message{&m}); len(got) != 0 {
+		t.Fatalf("trusted = %v", got)
+	}
+	m.ReferencedMessage = nil // deleted
+	if h := toHistory([]*discordgo.Message{&m}, testChan); len(h) != 0 {
+		t.Fatalf("history without the original = %+v", h)
+	}
+}
+
 func TestToHistory(t *testing.T) {
 	msgs := []*discordgo.Message{
 		{ID: "3", ChannelID: testThread, Content: "newest", Author: &discordgo.User{ID: testSelf, Bot: true}},
